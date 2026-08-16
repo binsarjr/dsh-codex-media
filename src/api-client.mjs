@@ -16,7 +16,7 @@
 
 import { basename, extname } from 'node:path'
 
-export const TRANSPORT_NAMES = ['cli', 'api-compatible', 'api-responses']
+export const TRANSPORT_NAMES = ['cli', 'hermes', 'api-compatible', 'api-responses']
 
 /** Transport names that use the direct HTTP path (no CLI binary). */
 export const API_TRANSPORTS = ['api-compatible', 'api-responses']
@@ -187,3 +187,48 @@ export async function callResponses({
 
 /** Convenience re-export used by tests and callers that read file names. */
 export { basename }
+
+/**
+ * One image-generation call against the OpenAI Images API
+ * (`/images/generations`). Base64 responses are decoded; URL responses are
+ * downloaded. The result is raw image bytes, ready to write to a file.
+ */
+export async function callImagesGeneration({
+  baseUrl,
+  apiKey,
+  model,
+  prompt,
+  size = '1024x1024',
+  timeoutMs,
+  signal,
+}) {
+  const response = await fetch(`${baseUrl}/images/generations`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      prompt,
+      size,
+      response_format: 'b64_json',
+    }),
+    signal: deadlineSignal(signal, timeoutMs),
+  })
+  if (!response.ok) throw await readHttpError(response)
+  const json = await response.json()
+  const item = json?.data?.[0]
+  if (item === undefined) throw new Error('images API returned no data')
+  if (typeof item.b64_json === 'string') {
+    return { bytes: Buffer.from(item.b64_json, 'base64'), model: json?.model ?? model }
+  }
+  if (typeof item.url === 'string') {
+    const image = await fetch(item.url, { signal: deadlineSignal(signal, timeoutMs) })
+    if (!image.ok) throw new Error(`failed to download generated image: HTTP ${image.status}`)
+    return { bytes: Buffer.from(await image.arrayBuffer()), model: json?.model ?? model }
+  }
+  throw new Error('images API returned an unexpected payload')
+}
+
+/** Convenience re-export used by tests and callers that read file names. */

@@ -15,13 +15,14 @@
  */
 
 import { spawn } from 'node:child_process'
-import { readFile, stat } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, resolve } from 'node:path'
 import {
   API_TRANSPORTS,
   TRANSPORT_NAMES,
   apiOptions,
   callChatCompletions,
+  callImagesGeneration,
   callResponses,
   dataUriFor,
   mimeFor,
@@ -298,6 +299,58 @@ async function runApi({
   return { failures }
 }
 
+/** Strip ANSI escape sequences and trailing whitespace from CLI output. */
+function cleanCliOutput(text) {
+  return String(text)
+    .replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '')
+    .replace(/\r/g, '')
+    .trim()
+}
+
+/**
+ * The Hermes Agent transport: one `hermes -z` (oneshot) run per model
+ * attempt. Hermes reads the file itself with its own vision/file tools and
+ * prints the final answer to stdout. No sandbox flag is needed — Hermes
+ * applies its own approval policy in oneshot mode.
+ */
+async function runHermes({
+  kind,
+  absPath,
+  question,
+  models,
+  timeoutMs,
+  signal,
+  hermesBin = 'hermes',
+}) {
+  const workDir = dirname(absPath)
+  const attempts = models.length > 0 ? models : [undefined]
+  const failures = []
+
+  for (const model of attempts) {
+    const prompt = `${question}\n\nFile to analyze: ${absPath}`
+    const argv = ['-z', prompt]
+    if (model !== undefined) argv.push('-m', model)
+    const run = await spawnOnce({ codexBin: hermesBin, argv, cwd: workDir, timeoutMs, signal })
+    if (run.spawnError !== undefined) {
+      failures.push(`model ${model ?? '(hermes default)'}: failed to start "${hermesBin}": ${run.spawnError}`)
+      continue
+    }
+    const answer = cleanCliOutput(run.stdout)
+    if (run.code === 0 && answer !== '') {
+      return { answer, model: model ?? '(hermes default)', usage: extractUsage(run.stdout) }
+    }
+    const reason = run.killedBy !== null
+      ? `killed by ${run.killedBy}`
+      : `exit ${run.code} (signal ${run.sig ?? 'none'})`
+    const stderrTail = run.stderr.trim().split('\n').slice(-5).join('\n')
+    failures.push(
+      `model ${model ?? '(hermes default)'}: ${reason}${stderrTail !== '' ? `\nstderr:\n${stderrTail}` : ''}`,
+    )
+    if (signal?.aborted === true) break
+  }
+  return { failures }
+}
+
 /**
  * Run one analysis task.
  *
@@ -305,11 +358,12 @@ async function runApi({
  * @param {'image' | 'document'} request.kind
  * @param {string} request.path
  * @param {string} request.question
- * @param {'cli' | 'api-compatible' | 'api-responses'} [request.transport]
+ * @param {'cli' | 'hermes' | 'api-compatible' | 'api-responses'} [request.transport]
  *   Defaults to `CODEX_ANALYSIS_TRANSPORT` or `cli`.
  * @param {string} [request.codexBin] - Codex executable (CLI transport only).
- * @param {string[]} [request.models] - Model fallback order; `[]` = Codex
- *   default on the CLI transport, an error on API transports.
+ * @param {string} [request.hermesBin] - Hermes Agent executable (hermes transport only).
+ * @param {string[]} [request.models] - Model fallback order; `[]` = the CLI's
+ *   configured default, an error on API transports.
  * @param {string} [request.cwd]
  * @param {number} [request.timeoutMs]
  * @param {number} [request.maxBytes]
@@ -323,6 +377,7 @@ export async function runAnalysis({
   question,
   transport,
   codexBin = 'codex',
+  hermesBin = 'hermes',
   models = [],
   cwd,
   timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -337,8 +392,17 @@ export async function runAnalysis({
   const name = resolveTransport(transport)
   const cap = maxBytes ?? DEFAULT_MAX_BYTES[kind]
 
-  const outcome = API_TRANSPORTS.includes(name)
-    ? await runApi({
+    const outcome = name === 'hermes'
+    ? await runHermes({
+      kind,
+      absPath: validated.absPath,
+      question,
+      models,
+      timeoutMs,
+      signal,
+    })
+    : API_TRANSPORTS.includes(name)
+      ? await runApi({
       transport: name,
       kind,
       absPath: validated.absPath,
@@ -360,4 +424,110 @@ export async function runAnalysis({
 
   if (outcome.failures === undefined) return outcome
   throw new Error(`codex analysis failed for "${path}" [${name}]\n${outcome.failures.join('\n')}`)
+}
+
+const GENERATION_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp'])
+const GENERATION_MODEL_DEFAULT = 'gpt-image-1'
+
+/**
+ * Generate one image and save it to a local file.
+ *
+ * Transports:
+ * - `hermes` *(default)* — one `hermes -z` oneshot; Hermes uses its own
+ *   configured image-generation backend (e.g. `image_gen.provider:
+ *   openai-codex`, which authenticates through the ChatGPT/Codex login — no
+ *   API key needed). No sandbox flag is required; Hermes applies its own
+ *   approval policy.
+ * - `cli` — the Codex agent runs the OpenAI Images API itself; requires
+ *   `OPENAI_API_KEY` in the process environment and a `workspace-write`
+ *   sandbox.
+ * - `api-compatible` / `api-responses` — direct `/images/generations` call
+ *   with `CODEX_ANALYSIS_API_KEY`; deterministic, no agent involved.
+ *
+ * @param {object} request
+ * @param {string} request.prompt - What to generate.
+ * @param {string} [request.outputPath] - Where to save; defaults to
+ *   `generated-<timestamp>.png` in `cwd` (or the process cwd).
+ * @param {string} [request.model] - Override the configured generation model.
+ * @param {string} [request.size] - API-transport size hint, e.g. `1024x1024`.
+ * @param {string} [request.transport] - Defaults to
+ *   `CODEX_ANALYSIS_GENERATION_TRANSPORT` or `CODEX_ANALYSIS_TRANSPORT` or `hermes`.
+ * @returns {Promise<{ path: string, model: string, answer?: string, bytes?: number }>}
+ */
+export async function generateImage({
+  prompt,
+  outputPath,
+  transport,
+  model,
+  size = '1024x1024',
+  cwd,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  codexBin = 'codex',
+  hermesBin = 'hermes',
+  signal,
+}) {
+  if (typeof prompt !== 'string' || prompt.trim() === '') {
+    throw new Error('prompt must be a non-empty string')
+  }
+  const resolved = outputPath && outputPath.trim() !== ''
+    ? (isAbsolute(outputPath) ? outputPath : resolve(cwd ?? process.cwd(), outputPath))
+    : resolve(cwd ?? process.cwd(), `generated-${Date.now()}.png`)
+  const ext = extname(resolved).toLowerCase()
+  if (!GENERATION_EXTENSIONS.has(ext)) {
+    throw new Error(`unsupported output type "${ext || '(none)'}"; use .png, .jpg, .jpeg, or .webp`)
+  }
+  const name = resolveTransport(transport ?? process.env.CODEX_ANALYSIS_GENERATION_TRANSPORT ?? 'hermes')
+
+  if (name === 'hermes') {
+    const workDir = dirname(resolved)
+    const instructions = `Generate an image for this prompt: ${prompt}\n\nSave the image to: ${resolved}. Verify the file exists and is non-empty before finishing, then reply with one short sentence.`
+    const argv = ['-z', instructions]
+    if (model !== undefined && model !== '') argv.push('-m', model)
+    const run = await spawnOnce({ codexBin: hermesBin, argv, cwd: workDir, timeoutMs, signal })
+    if (run.spawnError !== undefined) {
+      throw new Error(`failed to start "${hermesBin}": ${run.spawnError}`)
+    }
+    if (run.code !== 0) {
+      const stderrTail = run.stderr.trim().split('\n').slice(-5).join('\n')
+      throw new Error(`hermes generation failed (exit ${run.code}): ${stderrTail}`)
+    }
+    await checkFile(resolved, DEFAULT_MAX_BYTES[KIND_IMAGE])
+    return { path: resolved, model: model ?? '(hermes default)', answer: cleanCliOutput(run.stdout) }
+  }
+
+  if (name === 'cli') {
+    const workDir = dirname(resolved)
+    const fileName = basename(resolved)
+    const instructions = `Generate an image for this prompt: ${prompt}\n\nSave the image to "${fileName}" in the current working directory. Use the OpenAI Images API (POST https://api.openai.com/v1/images/generations with model ${GENERATION_MODEL_DEFAULT} and response_format b64_json) with the OPENAI_API_KEY environment variable; write the decoded bytes to the file. Verify the file exists and is non-empty before finishing, then reply with one short sentence.`
+    const argv = ['exec', '--json', '--skip-git-repo-check', '--sandbox', 'workspace-write', '--cd', workDir]
+    if (model !== undefined && model !== '') argv.push('--model', model)
+    argv.push('--', instructions)
+    const run = await spawnOnce({ codexBin, argv, cwd: workDir, timeoutMs, signal })
+    if (run.spawnError !== undefined) {
+      throw new Error(`failed to start "${codexBin}": ${run.spawnError}`)
+    }
+    if (run.code !== 0) {
+      const stderrTail = run.stderr.trim().split('\n').slice(-5).join('\n')
+      throw new Error(`codex generation failed (exit ${run.code}): ${stderrTail}`)
+    }
+    await checkFile(resolved, DEFAULT_MAX_BYTES[KIND_IMAGE])
+    return { path: resolved, model: model ?? '(codex default)', answer: extractAnswer(run.stdout) ?? '' }
+  }
+
+  if (!API_TRANSPORTS.includes(name)) {
+    throw new Error(`transport "${name}" cannot generate images`)
+  }
+  const { apiKey, baseUrl } = apiOptions()
+  const result = await callImagesGeneration({
+    baseUrl,
+    apiKey,
+    model: model ?? GENERATION_MODEL_DEFAULT,
+    prompt,
+    size,
+    timeoutMs,
+    signal,
+  })
+  await mkdir(dirname(resolved), { recursive: true })
+  await writeFile(resolved, result.bytes)
+  return { path: resolved, bytes: result.bytes.length, model: result.model }
 }

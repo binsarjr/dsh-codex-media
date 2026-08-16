@@ -17,7 +17,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { KIND_DOCUMENT, KIND_IMAGE, runAnalysis } from './engine.mjs'
+import { KIND_DOCUMENT, KIND_IMAGE, generateImage, runAnalysis } from './engine.mjs'
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'))
@@ -35,6 +35,8 @@ const config = {
   timeoutMs: Number(process.env.CODEX_ANALYSIS_TIMEOUT_MS || 300_000),
   imageModels: list(process.env.CODEX_ANALYSIS_IMAGE_MODELS),
   documentModels: list(process.env.CODEX_ANALYSIS_DOCUMENT_MODELS),
+  generationTransport: process.env.CODEX_ANALYSIS_GENERATION_TRANSPORT,
+  generationModel: process.env.CODEX_ANALYSIS_GENERATION_MODEL || 'gpt-image-1',
   maxImageBytes: Number(process.env.CODEX_ANALYSIS_MAX_IMAGE_BYTES || 20 * 1024 * 1024),
   maxDocumentBytes: Number(process.env.CODEX_ANALYSIS_MAX_DOCUMENT_BYTES || 50 * 1024 * 1024),
 }
@@ -70,10 +72,43 @@ function toolSchema(kind) {
   }
 }
 
-const TOOLS = [toolSchema(KIND_IMAGE), toolSchema(KIND_DOCUMENT)]
+const GENERATE_TOOL = {
+  name: 'generate_image',
+  description: 'Generate an image from a text prompt and save it to a local file. Uses Hermes Agent (ChatGPT/Codex auth, no API key) by default; set CODEX_ANALYSIS_GENERATION_TRANSPORT to use the OpenAI Images API instead.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      prompt: { type: 'string', description: 'What to generate, e.g. "a red circle on a white background".' },
+      outputPath: { type: 'string', description: 'Absolute path where the image should be saved (.png/.jpg/.jpeg/.webp). Defaults to generated-<timestamp>.png in the server working directory.' },
+      model: { type: 'string', description: 'Optional model override (e.g. gpt-5.6-sol for Hermes).' },
+    },
+    required: ['prompt'],
+    additionalProperties: false,
+  },
+}
+
+const TOOLS = [toolSchema(KIND_IMAGE), toolSchema(KIND_DOCUMENT), GENERATE_TOOL]
 
 /** Execute one MCP tool call through the engine. */
 async function callTool(name, args) {
+  if (name === 'generate_image') {
+    const result = await generateImage({
+      prompt: args.prompt,
+      outputPath: args.outputPath,
+      model: args.model ?? config.generationModel,
+      transport: config.generationTransport,
+      timeoutMs: config.timeoutMs,
+    })
+    return {
+      content: [{ type: 'text', text: `Generated image saved to: ${result.path}` }],
+      structuredContent: {
+        path: result.path,
+        model: result.model,
+        answer: result.answer ?? null,
+        bytes: result.bytes ?? null,
+      },
+    }
+  }
   const kind = name === 'analyze_image' ? KIND_IMAGE : KIND_DOCUMENT
   const models = args.models ?? (kind === KIND_IMAGE ? config.imageModels : config.documentModels)
   const result = await runAnalysis({

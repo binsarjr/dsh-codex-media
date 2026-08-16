@@ -16,6 +16,10 @@ dependencies (Node 22+ built-ins only). Two tools, one engine:
   text formats) or answer a focused question about it. The model reads the
   file and returns only the answer, so binary documents never flood the
   agent's context with extracted text.
+- **`generate_image`** — generate an image from a text prompt and save it to
+  a local file. Defaults to a **Hermes Agent** oneshot (authenticated through
+  your existing ChatGPT/Codex login — no API key), with the OpenAI Images
+  API as the deterministic alternative.
 
 ## Why this exists
 
@@ -40,7 +44,8 @@ Three transports behind one call interface:
 
 | Transport | Mechanism | Credential | Best for |
 | --- | --- | --- | --- |
-| `cli` *(default)* | Spawn `codex exec --json`, parse the JSONL event stream | Codex CLI's own auth (ChatGPT login or `OPENAI_API_KEY`) | Quick start when the CLI is already authenticated |
+| `cli` *(default for analyze)* | Spawn `codex exec --json`, parse the JSONL event stream | Codex CLI's own auth (ChatGPT login or `OPENAI_API_KEY`) | Quick start when the CLI is already authenticated |
+| `hermes` *(default for generate)* | Spawn `hermes -z` (Hermes Agent oneshot); Hermes reads/generates with its own tools and vision routing | [Hermes Agent](https://github.com/NousResearch/hermes-agent) auth (works with the OpenAI Codex provider / ChatGPT login) | Reading and generation without an API key |
 | `api-compatible` | Direct HTTP `chat/completions`; documents travel as a native `file` content block, images as the standard `image_url` block | `CODEX_ANALYSIS_API_KEY` + `CODEX_ANALYSIS_BASE_URL` | Standalone operation against any OpenAI-compatible endpoint |
 | `api-responses` | Official OpenAI Responses API; documents as `input_file`, images as `input_image` | `CODEX_ANALYSIS_API_KEY` + `CODEX_ANALYSIS_BASE_URL` | Official OpenAI API with native file inputs |
 
@@ -136,6 +141,9 @@ by dsh-drop-to-path work there too.
 | `CODEX_ANALYSIS_TIMEOUT_MS` | `300000` | Per-call wall-clock budget |
 | `CODEX_ANALYSIS_IMAGE_MODELS` | *(empty)* | Comma-separated vision model fallback order; empty = Codex default on `cli`, an error on HTTP transports |
 | `CODEX_ANALYSIS_DOCUMENT_MODELS` | *(empty)* | Same, for documents |
+| `CODEX_ANALYSIS_GENERATION_TRANSPORT` | *(empty)* | Generation transport override; defaults to `hermes` (fallback: `CODEX_ANALYSIS_TRANSPORT`) |
+| `CODEX_ANALYSIS_GENERATION_MODEL` | `gpt-image-1` | Generation model (Hermes: e.g. `gpt-5.6-sol`; API transports: `gpt-image-1`, `dall-e-3`, ...) |
+| `CODEX_ANALYSIS_HERMES_BIN` | `hermes` | Hermes Agent executable |
 | `CODEX_ANALYSIS_MAX_IMAGE_BYTES` | `20971520` | Image size cap |
 | `CODEX_ANALYSIS_MAX_DOCUMENT_BYTES` | `52428800` | Document size cap |
 
@@ -150,7 +158,13 @@ by dsh-drop-to-path work there too.
 - **Bounded calls**: every run is bounded by a timeout that kills the CLI
   process tree or aborts the HTTP request.
 - **CLI transport is sandboxed**: `codex exec` runs with `--sandbox read-only`
-  and `--skip-git-repo-check`.
+  and `--skip-git-repo-check`; generation via the `cli` transport uses
+  `--sandbox workspace-write` (it must write the output file) and needs
+  `OPENAI_API_KEY`.
+- **Generation without a key**: the `hermes` transport authenticates through
+  the Hermes Agent's own provider config (e.g. `image_gen.provider:
+  openai-codex` for the ChatGPT/Codex login), so image generation works with
+  no `OPENAI_API_KEY` at all.
 - **Only the answer returns**: the engine extracts the final assistant text
   (from Codex's JSONL stream, the chat completion, or the Responses output);
   token usage and the chosen model travel in structured metadata, not in the

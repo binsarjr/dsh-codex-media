@@ -13,7 +13,7 @@
  * @module dsh-codex-media/dsh-plugin
  */
 
-import { KIND_DOCUMENT, KIND_IMAGE, runAnalysis } from './engine.mjs'
+import { KIND_DOCUMENT, KIND_IMAGE, generateImage, runAnalysis } from './engine.mjs'
 
 export const name = 'dsh-codex-media'
 export const inject = ['tools']
@@ -25,6 +25,8 @@ const list = (raw) => (raw ?? '')
 
 const config = {
   transport: process.env.CODEX_ANALYSIS_TRANSPORT || 'cli',
+  generationTransport: process.env.CODEX_ANALYSIS_GENERATION_TRANSPORT,
+  generationModel: process.env.CODEX_ANALYSIS_GENERATION_MODEL || 'gpt-image-1',
   timeoutMs: Number(process.env.CODEX_ANALYSIS_TIMEOUT_MS || 300_000),
   imageModels: list(process.env.CODEX_ANALYSIS_IMAGE_MODELS),
   documentModels: list(process.env.CODEX_ANALYSIS_DOCUMENT_MODELS),

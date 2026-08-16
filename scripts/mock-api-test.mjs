@@ -42,6 +42,12 @@ const server = createServer((req, res) => {
         choices: [{ message: { role: 'assistant', content: 'MOCK_CHAT_ANSWER' } }],
         usage: { input_tokens: 10, output_tokens: 3 },
       }))
+    } else if (req.url?.endsWith('/images/generations')) {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({
+        data: [{ b64_json: Buffer.from('MOCK-IMAGE-BYTES').toString('base64') }],
+        model: 'mock-image-model',
+      }))
     } else if (req.url?.endsWith('/responses')) {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({
@@ -183,6 +189,43 @@ try {
   unknownTransportError = error instanceof Error ? error.message : String(error)
 }
 check('unknown transport fails loud', unknownTransportError.includes('unknown transport'))
+
+// --- image generation (api-compatible) --------------------------------------
+const genOutput = 'test/fixtures/out/mock-generated.png'
+import { mkdirSync, rmSync, readFileSync } from 'node:fs'
+import { generateImage } from '../src/engine.mjs'
+rmSync('test/fixtures/out', { recursive: true, force: true })
+mkdirSync('test/fixtures/out', { recursive: true })
+const gen = await generateImage({
+  prompt: 'a red circle',
+  outputPath: genOutput,
+  transport: 'api-compatible',
+  model: 'mock-image-model',
+})
+const genReq = requests[requests.length - 1]
+check('generation writes the image file', readFileSync(genOutput).toString() === 'MOCK-IMAGE-BYTES')
+check('generation returns the written path', gen.path.endsWith(genOutput) && gen.bytes === 'MOCK-IMAGE-BYTES'.length)
+check(
+  'generation request carries model/prompt/size/response_format',
+  genReq?.body?.model === 'mock-image-model'
+    && genReq?.body?.prompt === 'a red circle'
+    && genReq?.body?.size === '1024x1024'
+    && genReq?.body?.response_format === 'b64_json',
+)
+let genExtError = ''
+try {
+  await generateImage({ prompt: 'x', outputPath: 'test/fixtures/out/bad.gif', transport: 'api-compatible' })
+} catch (error) {
+  genExtError = error instanceof Error ? error.message : String(error)
+}
+check('generation rejects unsupported output types', genExtError.includes('unsupported output type'))
+let genPromptError = ''
+try {
+  await generateImage({ prompt: '   ', transport: 'api-compatible' })
+} catch (error) {
+  genPromptError = error instanceof Error ? error.message : String(error)
+}
+check('generation requires a non-empty prompt', genPromptError.includes('prompt must be a non-empty string'))
 
 server.close()
 console.log(failures === 0 ? '\nall checks passed' : `\n${failures} check(s) failed`)

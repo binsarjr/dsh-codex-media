@@ -36,7 +36,8 @@
     "test": "node scripts/mock-api-test.mjs",
     "smoke:image": "node scripts/smoke.mjs image test/fixtures/sample-chart.png \"Describe this chart in two sentences.\"",
     "smoke:document": "node scripts/smoke.mjs document test/fixtures/sample-invoice.pdf \"What is the invoice number and the total amount?\"",
-    "mcp": "node src/mcp-server.mjs"
+    "mcp": "node src/mcp-server.mjs",
+    "smoke:generate": "node scripts/smoke.mjs generate \"a red circle on a white background\" -o /tmp/dsh-codex-media-gen.png"
   },
   "keywords": [
     "codex",
