@@ -120,11 +120,12 @@ export function apply(ctx) {
       schema: {
         type: 'object',
         properties: {
-          path: { type: 'string', required: true },
-          model: { type: 'string', required: true },
+          path: { type: 'string' },
+          model: { type: 'string' },
           answer: { type: 'string' },
           bytes: { type: 'number' },
         },
+        required: ['path', 'model'],
         additionalProperties: false,
       },
       render: (_args, value) => [{
