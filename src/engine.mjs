@@ -483,15 +483,28 @@ export async function generateImage({
     const instructions = `Generate an image for this prompt: ${prompt}\n\nSave the image to: ${resolved}. Verify the file exists and is non-empty before finishing, then reply with one short sentence.`
     const argv = ['-z', instructions]
     if (model !== undefined && model !== '') argv.push('-m', model)
-    const run = await spawnOnce({ codexBin: hermesBin, argv, cwd: workDir, timeoutMs, signal })
-    if (run.spawnError !== undefined) {
-      throw new Error(`failed to start "${hermesBin}": ${run.spawnError}`)
+    // Hermes sometimes exits 0 without writing the file on the first attempt;
+    // retry once, and surface its answer text when the file is still missing.
+    let run
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      run = await spawnOnce({ codexBin: hermesBin, argv, cwd: workDir, timeoutMs, signal })
+      if (run.spawnError !== undefined) {
+        throw new Error(`failed to start "${hermesBin}": ${run.spawnError}`)
+      }
+      if (run.code !== 0) {
+        const stderrTail = run.stderr.trim().split('\n').slice(-5).join('\n')
+        throw new Error(`hermes generation failed (exit ${run.code}): ${stderrTail}`)
+      }
+      try {
+        await checkFile(resolved, DEFAULT_MAX_BYTES[KIND_IMAGE])
+        break
+      } catch (error) {
+        if (attempt === 2) {
+          const answer = cleanCliOutput(run.stdout)
+          throw new Error(`hermes exited 0 but did not write "${resolved}" (attempt ${attempt}): ${answer.slice(0, 400)}`)
+        }
+      }
     }
-    if (run.code !== 0) {
-      const stderrTail = run.stderr.trim().split('\n').slice(-5).join('\n')
-      throw new Error(`hermes generation failed (exit ${run.code}): ${stderrTail}`)
-    }
-    await checkFile(resolved, DEFAULT_MAX_BYTES[KIND_IMAGE])
     return { path: resolved, model: model ?? '(hermes default)', answer: cleanCliOutput(run.stdout) }
   }
 
