@@ -477,6 +477,7 @@ export async function generateImage({
     throw new Error(`unsupported output type "${ext || '(none)'}"; use .png, .jpg, .jpeg, or .webp`)
   }
   const name = resolveTransport(transport ?? process.env.CODEX_ANALYSIS_GENERATION_TRANSPORT ?? 'hermes')
+  await mkdir(dirname(resolved), { recursive: true })
 
   if (name === 'hermes') {
     const workDir = dirname(resolved)

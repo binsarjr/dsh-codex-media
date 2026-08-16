@@ -15,6 +15,7 @@
  */
 
 import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { KIND_DOCUMENT, KIND_IMAGE, generateImage, runAnalysis } from './engine.mjs'
@@ -79,7 +80,7 @@ const GENERATE_TOOL = {
     type: 'object',
     properties: {
       prompt: { type: 'string', description: 'What to generate, e.g. "a red circle on a white background".' },
-      outputPath: { type: 'string', description: 'Absolute path where the image should be saved (.png/.jpg/.jpeg/.webp). Defaults to generated-<timestamp>.png in the server working directory.' },
+
       model: { type: 'string', description: 'Optional model override (e.g. gpt-5.6-sol for Hermes).' },
     },
     required: ['prompt'],
@@ -92,33 +93,32 @@ const TOOLS = [toolSchema(KIND_IMAGE), toolSchema(KIND_DOCUMENT), GENERATE_TOOL]
 /** Execute one MCP tool call through the engine. */
 async function callTool(name, args) {
   if (name === 'generate_image') {
+    const mediaRoot = resolve(process.env.CODEX_ANALYSIS_MEDIA_ROOT || join(homedir(), '.dsh', '.codex_media'))
+    const publicBase = (process.env.CODEX_ANALYSIS_PUBLIC_URL || 'http://127.0.0.1:3080').replace(/\/+$/, '')
+    const outputPath = join(mediaRoot, 'default', `generated-${Date.now()}.png`)
     const result = await generateImage({
       prompt: args.prompt,
-      outputPath: args.outputPath,
+      outputPath,
       model: args.model ?? config.generationModel,
       transport: config.generationTransport,
       timeoutMs: config.timeoutMs,
     })
-    const envRoots = (process.env.CODEX_ANALYSIS_MEDIA_ROOT || '')
-      .split(':').map((item) => item.trim()).filter((item) => item !== '')
-    const mediaRoots = (envRoots.length > 0 ? envRoots : [process.cwd()]).map((item) => resolve(item)).sort((a, b) => b.length - a.length)
-    const publicBase = (process.env.CODEX_ANALYSIS_PUBLIC_URL || 'http://127.0.0.1:3080').replace(/\/+$/, '')
     const target = resolve(result.path)
-    let mediaUrl = null
-    for (let i = 0; i < mediaRoots.length; i++) {
-      if (target === mediaRoots[i] || target.startsWith(mediaRoots[i] + sep)) {
-        mediaUrl = `${publicBase}/_codex-media/${i}/${target.slice(mediaRoots[i].length + 1).split(sep).map(encodeURIComponent).join('/')}`
-        break
-      }
-    }
+    const mediaUrl = target.startsWith(mediaRoot + sep)
+      ? `${publicBase}/_codex-media/${target.slice(mediaRoot.length + 1).split(sep).map(encodeURIComponent).join('/')}`
+      : null
     return {
-      content: [{ type: 'text', text: `Generated image saved to: ${result.path}${mediaUrl !== null ? `\n![generated image](${mediaUrl})` : ''}` }],
+      content: [{
+        type: 'text',
+        text: `Generated image saved to: ${result.path}${mediaUrl !== null ? `\n![generated image](${mediaUrl})\nInclude the markdown snippet above in your reply to display the image.` : ''}`,
+      }],
       structuredContent: {
         path: result.path,
         model: result.model,
         answer: result.answer ?? null,
         bytes: result.bytes ?? null,
         url: mediaUrl,
+        display: mediaUrl !== null ? `![generated image](${mediaUrl})` : null,
       },
     }
   }

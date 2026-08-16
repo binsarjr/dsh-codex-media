@@ -10,6 +10,8 @@
  * (generate, unless `CODEX_ANALYSIS_GENERATION_TRANSPORT` is set).
  */
 
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { KIND_DOCUMENT, KIND_IMAGE, generateImage, runAnalysis } from '../src/engine.mjs'
 
 const argv = process.argv.slice(2)
@@ -34,7 +36,7 @@ if (kindArg === 'generate') {
   }
   const started = Date.now()
   try {
-    const result = await generateImage({ prompt, outputPath: flagValue('-o'), model, transport })
+    const result = await generateImage({ prompt, outputPath: flagValue('-o') ?? join(homedir(), '.dsh', '.codex_media', 'default', `generated-${Date.now()}.png`), model, transport })
     const seconds = ((Date.now() - started) / 1000).toFixed(1)
     console.log(`--- generated (model: ${result.model}, ${seconds}s) ---`)
     console.log(result.path)
