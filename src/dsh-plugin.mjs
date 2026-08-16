@@ -103,4 +103,46 @@ function makeTool(kind) {
 export function apply(ctx) {
   ctx.tools.register(makeTool(KIND_IMAGE))
   ctx.tools.register(makeTool(KIND_DOCUMENT))
+  ctx.tools.register({
+    name: 'generate_image',
+    description: 'Generate an image from a text prompt and save it to a local file. Uses Hermes Agent (ChatGPT/Codex auth, no API key) by default; set CODEX_ANALYSIS_GENERATION_TRANSPORT to use the OpenAI Images API instead.',
+    parameters: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'What to generate, e.g. "a red circle on a white background".' },
+        outputPath: { type: 'string', description: 'Absolute path where the image should be saved (.png/.jpg/.jpeg/.webp). Defaults to generated-<timestamp>.png in the working directory.' },
+        model: { type: 'string', description: 'Optional model override (e.g. gpt-5.6-sol for Hermes).' },
+      },
+      required: ['prompt'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', required: true },
+          model: { type: 'string', required: true },
+          answer: { type: 'string' },
+          bytes: { type: 'number' },
+        },
+        additionalProperties: false,
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `Generated image saved to: ${value.path}${value.answer !== undefined ? `\n${value.answer}` : ''}${value.bytes !== undefined ? `\n${value.bytes} bytes` : ''}`,
+      }],
+    },
+    async execute(args, exec) {
+      return generateImage({
+        prompt: args.prompt,
+        outputPath: args.outputPath,
+        model: args.model ?? config.generationModel,
+        transport: config.generationTransport,
+        timeoutMs: config.timeoutMs,
+        signal: exec.signal,
+      })
+    },
+    timeoutMs: config.timeoutMs,
+    isConcurrencySafe: () => true,
+  })
 }

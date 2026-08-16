@@ -1,6 +1,6 @@
 {
   "name": "dsh-codex-media",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Document and image analysis tools for agent harnesses, powered by a local OpenAI Codex CLI.",
   "type": "module",
   "license": "MIT",
