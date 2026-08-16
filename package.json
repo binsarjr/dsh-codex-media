@@ -1,0 +1,50 @@
+{
+  "name": "dsh-codex-media",
+  "version": "0.1.0",
+  "description": "Document and image analysis tools for agent harnesses, powered by a local OpenAI Codex CLI.",
+  "type": "module",
+  "license": "MIT",
+  "author": "binsarjr",
+  "main": "./src/dsh-plugin.mjs",
+  "exports": {
+    ".": "./src/dsh-plugin.mjs",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "bin": {
+    "dsh-codex-media-mcp": "./src/mcp-server.mjs"
+  },
+  "files": [
+    "src",
+    "scripts",
+    "test/fixtures",
+    "cordis.patch.yml",
+    "cordis.example.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "fixtures": "node scripts/make-fixtures.mjs",
+    "test": "node scripts/mock-api-test.mjs",
+    "smoke:image": "node scripts/smoke.mjs image test/fixtures/sample-chart.png \"Describe this chart in two sentences.\"",
+    "smoke:document": "node scripts/smoke.mjs document test/fixtures/sample-invoice.pdf \"What is the invoice number and the total amount?\"",
+    "mcp": "node src/mcp-server.mjs"
+  },
+  "keywords": [
+    "codex",
+    "openai",
+    "mcp",
+    "model-context-protocol",
+    "deepseek-harness",
+    "vision",
+    "document-analysis"
+  ]
+}

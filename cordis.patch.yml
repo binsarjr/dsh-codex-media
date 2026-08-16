@@ -1,0 +1,4 @@
+# dsh-codex-media bundle patch: mounts the tools into a profile layer stack.
+- insert:
+    - id: dsh-codex-media
+      name: dsh-codex-media

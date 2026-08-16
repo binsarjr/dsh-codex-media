@@ -1,0 +1,104 @@
+/**
+ * DeepSeek Harness native composition plugin for dsh-codex-media.
+ *
+ * Registers `analyze_image` and `analyze_document` directly on `ctx.tools`
+ * with raw JSON-Schema definitions (the same shape `dsh-mcp-client` builds
+ * from MCP tools). Model-facing names have no `mcp__` prefix.
+ *
+ * The MCP row in `cordis.example.yml` is the recommended integration; load
+ * this file as a plugin row only when native tool names are required.
+ * Configuration comes from the same environment variables as the MCP server
+ * (see `src/mcp-server.mjs`).
+ *
+ * @module dsh-codex-media/dsh-plugin
+ */
+
+import { KIND_DOCUMENT, KIND_IMAGE, runAnalysis } from './engine.mjs'
+
+export const name = 'dsh-codex-media'
+export const inject = ['tools']
+
+const list = (raw) => (raw ?? '')
+  .split(',')
+  .map((item) => item.trim())
+  .filter((item) => item !== '')
+
+const config = {
+  transport: process.env.CODEX_ANALYSIS_TRANSPORT || 'cli',
+  timeoutMs: Number(process.env.CODEX_ANALYSIS_TIMEOUT_MS || 300_000),
+  imageModels: list(process.env.CODEX_ANALYSIS_IMAGE_MODELS),
+  documentModels: list(process.env.CODEX_ANALYSIS_DOCUMENT_MODELS),
+}
+
+/** Raw ToolDefinition for one analysis kind. */
+function makeTool(kind) {
+  const isImage = kind === KIND_IMAGE
+  return {
+    name: isImage ? 'analyze_image' : 'analyze_document',
+    description: isImage
+      ? 'Describe a local image file or answer a focused question about it. The image is sent to a vision-capable model through the local OpenAI Codex CLI and only the answer is returned.'
+      : 'Analyze a local document (PDF, Office, or text file) or answer a focused question about it. The file is read by a model through the local OpenAI Codex CLI and only the answer is returned.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: `Absolute or workspace-relative path to the ${isImage ? 'image' : 'document'} file.`,
+        },
+        question: {
+          type: 'string',
+          description: 'The question to ask about the file, e.g. "Describe this chart."',
+        },
+        models: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional model override with fallback order. Defaults to the configured routing.',
+        },
+      },
+      required: ['path', 'question'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          answer: { type: 'string' },
+          model: { type: 'string' },
+          usage: {
+            type: 'object',
+            properties: {
+              input_tokens: { type: 'number' },
+              output_tokens: { type: 'number' },
+              cached_input_tokens: { type: 'number' },
+              cache_write_input_tokens: { type: 'number' },
+              reasoning_output_tokens: { type: 'number' },
+            },
+            additionalProperties: true,
+          },
+        },
+        required: ['answer', 'model'],
+        additionalProperties: false,
+      },
+      render: (_args, value) => [{ type: 'text', text: String(value.answer) }],
+    },
+    async execute(args, exec) {
+      const models = args.models ?? (isImage ? config.imageModels : config.documentModels)
+      return runAnalysis({
+        kind,
+        path: args.path,
+        question: args.question,
+        transport: config.transport,
+        models,
+        timeoutMs: config.timeoutMs,
+        signal: exec.signal,
+      })
+    },
+    timeoutMs: config.timeoutMs,
+    isConcurrencySafe: () => true,
+  }
+}
+
+export function apply(ctx) {
+  ctx.tools.register(makeTool(KIND_IMAGE))
+  ctx.tools.register(makeTool(KIND_DOCUMENT))
+}

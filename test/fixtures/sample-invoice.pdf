@@ -1,0 +1,44 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Length 697 >>
+stream
+BT /F1 14 Tf 72 760 Td (INVOICE) Tj ET
+BT /F1 14 Tf 72 740 Td () Tj ET
+BT /F1 14 Tf 72 720 Td (PT Nusantara Teknologi) Tj ET
+BT /F1 14 Tf 72 700 Td (Invoice Number: INV-2026-0042) Tj ET
+BT /F1 14 Tf 72 680 Td (Date: 2026-08-16) Tj ET
+BT /F1 14 Tf 72 660 Td (Customer: PT Maju Jaya Abadi) Tj ET
+BT /F1 14 Tf 72 640 Td () Tj ET
+BT /F1 14 Tf 72 620 Td (Item: Server hosting \(12 months\)   Rp 12.000.000) Tj ET
+BT /F1 14 Tf 72 600 Td (Item: Setup fee                    Rp    500.000) Tj ET
+BT /F1 14 Tf 72 580 Td () Tj ET
+BT /F1 14 Tf 72 560 Td (Total: Rp 12.500.000) Tj ET
+BT /F1 14 Tf 72 540 Td (Due date: 2026-09-30) Tj ET
+BT /F1 14 Tf 72 520 Td (Payment: Bank transfer to BCA 123-456-7890) Tj ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000311 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1059
+%%EOF

@@ -1,0 +1,29 @@
+# Example composition rows for DeepSeek Harness.
+# Pick ONE option. Row ids must stay unique across your composition.
+
+# ── Option A (recommended): MCP bridge ──────────────────────────────────────
+# One row; dsh talks to src/mcp-server.mjs over stdio. The model sees:
+#   mcp__codex__analyze_image      mcp__codex__analyze_document
+- id: dsh-codex-media-mcp
+  name: '@deepseek-ai/dsh-mcp-client'
+  config:
+    serverName: codex
+    transport: stdio
+    command: node
+    args: ['/absolute/path/to/dsh-codex-media/src/mcp-server.mjs']
+    toolCallTimeoutMs: 300000
+    env:
+      # Pick one transport: cli (default) | api-compatible | api-responses
+      CODEX_ANALYSIS_TRANSPORT: !!js process.env.CODEX_ANALYSIS_TRANSPORT ?? 'cli'
+      # HTTP transports only:
+      # CODEX_ANALYSIS_API_KEY: !!js process.env.OPENAI_API_KEY ?? ''
+      # CODEX_ANALYSIS_BASE_URL: 'https://api.openai.com/v1'
+      CODEX_ANALYSIS_IMAGE_MODELS: !!js process.env.CODEX_ANALYSIS_IMAGE_MODELS ?? ''
+      CODEX_ANALYSIS_DOCUMENT_MODELS: !!js process.env.CODEX_ANALYSIS_DOCUMENT_MODELS ?? ''
+
+# ── Option B: native plugin row (names without the mcp__ prefix) ─────────────
+# Tool names: analyze_image, analyze_document.
+# The exact syntax for bare local-file rows depends on your composition
+# resolver; keep this disabled until your loader accepts the path form.
+# - id: dsh-codex-media-native
+#   name: /absolute/path/to/dsh-codex-media/src/dsh-plugin.mjs
