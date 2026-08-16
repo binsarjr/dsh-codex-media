@@ -22,7 +22,10 @@ import { join, resolve, sep } from 'node:path'
 import { KIND_DOCUMENT, KIND_IMAGE, generateImage, runAnalysis } from './engine.mjs'
 
 export const name = 'dsh-codex-media'
-export const inject = ['tools']
+// webServer is a hard dependency for the media route: declaring it makes
+// the loader wait until the HTTP carrier is mounted (a bare ctx.get at
+// apply time can race bundle mount order) and lets apply read ctx.webServer.
+export const inject = ['tools', 'webServer']
 
 const list = (raw) => (raw ?? '')
   .split(',')
@@ -151,7 +154,7 @@ function makeTool(kind) {
 }
 
 export async function apply(ctx) {
-  const webServer = ctx.get('webServer')
+  const webServer = ctx.webServer
   if (webServer !== undefined) {
     WEB_SERVER_VISIBLE = true
     try {
