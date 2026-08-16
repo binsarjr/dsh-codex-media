@@ -15,7 +15,7 @@
  */
 
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { KIND_DOCUMENT, KIND_IMAGE, generateImage, runAnalysis } from './engine.mjs'
 
@@ -99,13 +99,20 @@ async function callTool(name, args) {
       transport: config.generationTransport,
       timeoutMs: config.timeoutMs,
     })
+    const mediaRoot = resolve(process.env.CODEX_ANALYSIS_MEDIA_ROOT || process.cwd())
+    const publicBase = (process.env.CODEX_ANALYSIS_PUBLIC_URL || 'http://127.0.0.1:3080').replace(/\/+$/, '')
+    const target = resolve(result.path)
+    const mediaUrl = target.startsWith(mediaRoot + sep)
+      ? `${publicBase}/_codex-media/${target.slice(mediaRoot.length + 1).split(sep).map(encodeURIComponent).join('/')}`
+      : null
     return {
-      content: [{ type: 'text', text: `Generated image saved to: ${result.path}` }],
+      content: [{ type: 'text', text: `Generated image saved to: ${result.path}${mediaUrl !== null ? `\n![generated image](${mediaUrl})` : ''}` }],
       structuredContent: {
         path: result.path,
         model: result.model,
         answer: result.answer ?? null,
         bytes: result.bytes ?? null,
+        url: mediaUrl,
       },
     }
   }

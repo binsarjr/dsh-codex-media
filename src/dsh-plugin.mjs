@@ -13,6 +13,9 @@
  * @module dsh-codex-media/dsh-plugin
  */
 
+import { createReadStream } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import { resolve, sep } from 'node:path'
 import { KIND_DOCUMENT, KIND_IMAGE, generateImage, runAnalysis } from './engine.mjs'
 
 export const name = 'dsh-codex-media'
@@ -22,6 +25,23 @@ const list = (raw) => (raw ?? '')
   .split(',')
   .map((item) => item.trim())
   .filter((item) => item !== '')
+
+const MEDIA_ROOT = process.env.CODEX_ANALYSIS_MEDIA_ROOT || process.cwd()
+const PUBLIC_BASE = (process.env.CODEX_ANALYSIS_PUBLIC_URL || 'http://127.0.0.1:3080').replace(/\/+$/, '')
+const CONTENT_TYPES = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.gif': 'image/gif', '.pdf': 'application/pdf', '.txt': 'text/plain', '.md': 'text/markdown',
+  '.json': 'application/json', '.csv': 'text/csv', '.html': 'text/html',
+}
+
+/** Absolute media URL for one file inside MEDIA_ROOT, or null when outside. */
+function mediaUrlFor(absPath) {
+  const root = resolve(MEDIA_ROOT)
+  const target = resolve(absPath)
+  if (!target.startsWith(root + sep)) return null
+  const rel = target.slice(root.length + 1).split(sep).map(encodeURIComponent).join('/')
+  return `${PUBLIC_BASE}/_codex-media/${rel}`
+}
 
 const config = {
   transport: process.env.CODEX_ANALYSIS_TRANSPORT || 'cli',
@@ -101,6 +121,39 @@ function makeTool(kind) {
 }
 
 export function apply(ctx) {
+  const webServer = ctx.get('webServer')
+  if (webServer !== undefined) {
+    ctx.effect(() => webServer.register({
+      kind: 'prefix',
+      path: '/_codex-media',
+      handler: async (req, res) => {
+        try {
+          const url = new URL(req.url ?? '/', 'http://local')
+          const rel = decodeURIComponent(url.pathname.slice('/_codex-media/'.length))
+          const root = resolve(MEDIA_ROOT)
+          const file = resolve(root, rel)
+          if (!file.startsWith(root + sep)) {
+            res.writeHead(403).end()
+            return
+          }
+          const info = await stat(file)
+          if (!info.isFile()) {
+            res.writeHead(404).end()
+            return
+          }
+          const ext = file.slice(file.lastIndexOf('.'))
+          res.writeHead(200, {
+            'content-type': CONTENT_TYPES[ext.toLowerCase()] ?? 'application/octet-stream',
+            'content-length': info.size,
+            'cache-control': 'no-store',
+          })
+          createReadStream(file).pipe(res)
+        } catch (error) {
+          res.writeHead(404).end()
+        }
+      },
+    }))
+  }
   ctx.tools.register(makeTool(KIND_IMAGE))
   ctx.tools.register(makeTool(KIND_DOCUMENT))
   ctx.tools.register({
@@ -130,7 +183,7 @@ export function apply(ctx) {
       },
       render: (_args, value) => [{
         type: 'text',
-        text: `Generated image saved to: ${value.path}${value.answer !== undefined ? `\n${value.answer}` : ''}${value.bytes !== undefined ? `\n${value.bytes} bytes` : ''}`,
+        text: `Generated image saved to: ${value.path}${value.url !== undefined && value.url !== null ? `\n![generated image](${value.url})` : ''}${value.answer !== undefined ? `\n${value.answer}` : ''}${value.bytes !== undefined ? `\n${value.bytes} bytes` : ''}`,
       }],
     },
     async execute(args, exec) {
