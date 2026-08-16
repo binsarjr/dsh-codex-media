@@ -26,7 +26,7 @@ const list = (raw) => (raw ?? '')
 const config = {
   transport: process.env.CODEX_ANALYSIS_TRANSPORT || 'cli',
   generationTransport: process.env.CODEX_ANALYSIS_GENERATION_TRANSPORT,
-  generationModel: process.env.CODEX_ANALYSIS_GENERATION_MODEL || 'gpt-image-1',
+  generationModel: process.env.CODEX_ANALYSIS_GENERATION_MODEL,
   timeoutMs: Number(process.env.CODEX_ANALYSIS_TIMEOUT_MS || 300_000),
   imageModels: list(process.env.CODEX_ANALYSIS_IMAGE_MODELS),
   documentModels: list(process.env.CODEX_ANALYSIS_DOCUMENT_MODELS),

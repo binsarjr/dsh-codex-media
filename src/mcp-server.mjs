@@ -36,7 +36,7 @@ const config = {
   imageModels: list(process.env.CODEX_ANALYSIS_IMAGE_MODELS),
   documentModels: list(process.env.CODEX_ANALYSIS_DOCUMENT_MODELS),
   generationTransport: process.env.CODEX_ANALYSIS_GENERATION_TRANSPORT,
-  generationModel: process.env.CODEX_ANALYSIS_GENERATION_MODEL || 'gpt-image-1',
+  generationModel: process.env.CODEX_ANALYSIS_GENERATION_MODEL,
   maxImageBytes: Number(process.env.CODEX_ANALYSIS_MAX_IMAGE_BYTES || 20 * 1024 * 1024),
   maxDocumentBytes: Number(process.env.CODEX_ANALYSIS_MAX_DOCUMENT_BYTES || 50 * 1024 * 1024),
 }

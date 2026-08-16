@@ -142,7 +142,7 @@ by dsh-drop-to-path work there too.
 | `CODEX_ANALYSIS_IMAGE_MODELS` | *(empty)* | Comma-separated vision model fallback order; empty = Codex default on `cli`, an error on HTTP transports |
 | `CODEX_ANALYSIS_DOCUMENT_MODELS` | *(empty)* | Same, for documents |
 | `CODEX_ANALYSIS_GENERATION_TRANSPORT` | *(empty)* | Generation transport override; defaults to `hermes` (fallback: `CODEX_ANALYSIS_TRANSPORT`) |
-| `CODEX_ANALYSIS_GENERATION_MODEL` | `gpt-image-1` | Generation model (Hermes: e.g. `gpt-5.6-sol`; API transports: `gpt-image-1`, `dall-e-3`, ...) |
+| `CODEX_ANALYSIS_GENERATION_MODEL` | *(empty)* | Generation model override. Hermes transport: its own default (chat model / `gpt-image-2-medium` backend); API transports default to `gpt-image-1` |
 | `CODEX_ANALYSIS_HERMES_BIN` | `hermes` | Hermes Agent executable |
 | `CODEX_ANALYSIS_MAX_IMAGE_BYTES` | `20971520` | Image size cap |
 | `CODEX_ANALYSIS_MAX_DOCUMENT_BYTES` | `52428800` | Document size cap |
