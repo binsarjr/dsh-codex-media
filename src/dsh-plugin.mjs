@@ -214,23 +214,24 @@ export async function apply(ctx) {
       schema: {
         type: 'object',
         properties: {
-          path: { type: 'string', required: true },
-          model: { type: 'string', required: true },
-          answer: { type: ['string', 'null'] },
-          bytes: { type: ['number', 'null'] },
-          url: { type: ['string', 'null'] },
-          display: { type: ['string', 'null'] },
+          path: { type: 'string' },
+          model: { type: 'string' },
+          answer: { oneOf: [{ type: 'string' }, { type: 'null' }] },
+          bytes: { oneOf: [{ type: 'number' }, { type: 'null' }] },
+          url: { oneOf: [{ type: 'string' }, { type: 'null' }] },
+          display: { oneOf: [{ type: 'string' }, { type: 'null' }] },
           diagnostics: {
             type: 'object',
             properties: {
               mediaRoot: { type: 'string' },
               webServerVisible: { type: 'boolean' },
-              routeError: { type: ['string', 'null'] },
+              routeError: { oneOf: [{ type: 'string' }, { type: 'null' }] },
             },
             required: ['mediaRoot', 'webServerVisible'],
             additionalProperties: false,
           },
         },
+        required: ['path', 'model', 'diagnostics'],
         additionalProperties: false,
       },
       render: (_args, value) => [{
