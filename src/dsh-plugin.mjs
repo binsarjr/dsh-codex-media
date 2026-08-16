@@ -226,6 +226,8 @@ export async function apply(ctx) {
               mediaRoot: { type: 'string' },
               webServerVisible: { type: 'boolean' },
               routeError: { oneOf: [{ type: 'string' }, { type: 'null' }] },
+              sessionCwd: { type: 'string' },
+              workspaceKey: { type: 'string' },
             },
             required: ['mediaRoot', 'webServerVisible'],
             additionalProperties: false,
@@ -236,7 +238,7 @@ export async function apply(ctx) {
       },
       render: (_args, value) => [{
         type: 'text',
-        text: `Generated image saved to: ${value.path}${value.display !== undefined && value.display !== null ? `\n${value.display}\nInclude the markdown snippet above in your reply to display the image.` : ''}${value.answer !== undefined && value.answer !== null ? `\n${value.answer}` : ''}${value.bytes !== undefined && value.bytes !== null ? `\n${value.bytes} bytes` : ''}`,
+        text: `Generated image saved to: ${value.path}${value.display !== undefined && value.display !== null ? `\n${value.display}\nInclude the markdown snippet above in your reply to display the image.` : ''}${value.answer !== undefined && value.answer !== null ? `\n${value.answer}` : ''}${value.bytes !== undefined && value.bytes !== null ? `\n${value.bytes} bytes` : ''}\ndiagnostics: ${JSON.stringify(value.diagnostics ?? null)}`,
       }],
     },
     async execute(args, exec) {
@@ -286,6 +288,8 @@ export async function apply(ctx) {
           mediaRoot: MEDIA_ROOT,
           webServerVisible: WEB_SERVER_VISIBLE,
           routeError: ROUTE_ERROR,
+          sessionCwd,
+          workspaceKey,
         },
       }
     },
