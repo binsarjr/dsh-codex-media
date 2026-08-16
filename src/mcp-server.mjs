@@ -99,12 +99,18 @@ async function callTool(name, args) {
       transport: config.generationTransport,
       timeoutMs: config.timeoutMs,
     })
-    const mediaRoot = resolve(process.env.CODEX_ANALYSIS_MEDIA_ROOT || process.cwd())
+    const envRoots = (process.env.CODEX_ANALYSIS_MEDIA_ROOT || '')
+      .split(':').map((item) => item.trim()).filter((item) => item !== '')
+    const mediaRoots = (envRoots.length > 0 ? envRoots : [process.cwd()]).map((item) => resolve(item)).sort((a, b) => b.length - a.length)
     const publicBase = (process.env.CODEX_ANALYSIS_PUBLIC_URL || 'http://127.0.0.1:3080').replace(/\/+$/, '')
     const target = resolve(result.path)
-    const mediaUrl = target.startsWith(mediaRoot + sep)
-      ? `${publicBase}/_codex-media/${target.slice(mediaRoot.length + 1).split(sep).map(encodeURIComponent).join('/')}`
-      : null
+    let mediaUrl = null
+    for (let i = 0; i < mediaRoots.length; i++) {
+      if (target === mediaRoots[i] || target.startsWith(mediaRoots[i] + sep)) {
+        mediaUrl = `${publicBase}/_codex-media/${i}/${target.slice(mediaRoots[i].length + 1).split(sep).map(encodeURIComponent).join('/')}`
+        break
+      }
+    }
     return {
       content: [{ type: 'text', text: `Generated image saved to: ${result.path}${mediaUrl !== null ? `\n![generated image](${mediaUrl})` : ''}` }],
       structuredContent: {

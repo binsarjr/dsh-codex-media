@@ -26,7 +26,10 @@ const list = (raw) => (raw ?? '')
   .map((item) => item.trim())
   .filter((item) => item !== '')
 
-const MEDIA_ROOT = process.env.CODEX_ANALYSIS_MEDIA_ROOT || process.cwd()
+// Media allowlist. Env override (colon-separated) wins; otherwise every
+// registered workspace root; otherwise the process cwd. Sorted longest-first
+// so nested roots match the most specific one.
+let MEDIA_ROOTS = []
 const PUBLIC_BASE = (process.env.CODEX_ANALYSIS_PUBLIC_URL || 'http://127.0.0.1:3080').replace(/\/+$/, '')
 const CONTENT_TYPES = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
@@ -34,13 +37,24 @@ const CONTENT_TYPES = {
   '.json': 'application/json', '.csv': 'text/csv', '.html': 'text/html',
 }
 
-/** Absolute media URL for one file inside MEDIA_ROOT, or null when outside. */
-function mediaUrlFor(absPath) {
-  const root = resolve(MEDIA_ROOT)
+/** Root index containing the file, or -1. */
+function rootIndexFor(absPath) {
   const target = resolve(absPath)
-  if (!target.startsWith(root + sep)) return null
+  for (let i = 0; i < MEDIA_ROOTS.length; i++) {
+    const root = MEDIA_ROOTS[i]
+    if (target === root || target.startsWith(root + sep)) return i
+  }
+  return -1
+}
+
+/** Absolute media URL for one file inside any allowed root, or null. */
+function mediaUrlFor(absPath) {
+  const index = rootIndexFor(absPath)
+  if (index === -1) return null
+  const root = MEDIA_ROOTS[index]
+  const target = resolve(absPath)
   const rel = target.slice(root.length + 1).split(sep).map(encodeURIComponent).join('/')
-  return `${PUBLIC_BASE}/_codex-media/${rel}`
+  return `${PUBLIC_BASE}/_codex-media/${index}/${rel}`
 }
 
 const config = {
@@ -120,7 +134,25 @@ function makeTool(kind) {
   }
 }
 
-export function apply(ctx) {
+export async function apply(ctx) {
+  if (MEDIA_ROOTS.length === 0) {
+    const envRoots = (process.env.CODEX_ANALYSIS_MEDIA_ROOT || '')
+      .split(':').map((item) => item.trim()).filter((item) => item !== '')
+      .map((item) => resolve(item))
+    const registry = ctx.get('workspaceRegistry')
+    let workspaceRoots = []
+    if (registry !== undefined) {
+      try {
+        const workspaces = await registry.list()
+        workspaceRoots = workspaces.map((workspace) => workspace.path).filter((item) => typeof item === 'string')
+      } catch (error) {
+        console.error('[dsh-codex-media] workspace registry read failed: ' + String(error && error.message ? error.message : error))
+      }
+    }
+    const roots = envRoots.length > 0 ? envRoots : (workspaceRoots.length > 0 ? workspaceRoots : [process.cwd()])
+    MEDIA_ROOTS = [...new Set(roots.map((item) => resolve(item)))].sort((a, b) => b.length - a.length)
+    console.log('[dsh-codex-media] media roots: ' + MEDIA_ROOTS.join(' | '))
+  }
   const webServer = ctx.get('webServer')
   if (webServer !== undefined) {
     ctx.effect(() => webServer.register({
@@ -129,8 +161,14 @@ export function apply(ctx) {
       handler: async (req, res) => {
         try {
           const url = new URL(req.url ?? '/', 'http://local')
-          const rel = decodeURIComponent(url.pathname.slice('/_codex-media/'.length))
-          const root = resolve(MEDIA_ROOT)
+          const parts = decodeURIComponent(url.pathname.slice('/_codex-media/'.length)).split('/')
+          const index = Number(parts[0])
+          const rel = parts.slice(1).join('/')
+          const root = MEDIA_ROOTS[index]
+          if (root === undefined || rel === '') {
+            res.writeHead(404).end()
+            return
+          }
           const file = resolve(root, rel)
           if (!file.startsWith(root + sep)) {
             res.writeHead(403).end()
